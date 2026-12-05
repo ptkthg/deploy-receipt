@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deploy-receipt"
+version = "0.1.0"
+description = "Recibo de Deploy: verifica se a imagem rodando na VPS é a mesma que o CI analisou e aprovou."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "paramiko>=3.4",
+  "typer>=0.12",
+  "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+ai = ["anthropic>=0.40"]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+deploy-receipt = "deploy_receipt.cli:app"
+
+[tool.setuptools]
+packages = ["deploy_receipt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["UP031"]

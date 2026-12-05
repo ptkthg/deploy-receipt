@@ -1,0 +1,4 @@
+services:
+  web:
+    image: registry:5000/app:1.0
+    restart: unless-stopped

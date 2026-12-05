@@ -1,0 +1,16 @@
+{
+  "_comment": "FIXTURE de demonstração: relatório Trivy sem vulnerabilidades. Use TRIVY=1 no run-demo.sh para um scan real.",
+  "SchemaVersion": 2,
+  "ArtifactName": "registry:5000/app@__DIGEST__",
+  "ArtifactType": "container_image",
+  "Metadata": {
+    "RepoDigests": ["registry:5000/app@__DIGEST__"]
+  },
+  "Results": [
+    {
+      "Target": "registry:5000/app@__DIGEST__ (busybox)",
+      "Class": "os-pkgs",
+      "Vulnerabilities": null
+    }
+  ]
+}

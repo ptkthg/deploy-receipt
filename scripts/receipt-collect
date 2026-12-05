@@ -1,0 +1,37 @@
+#!/bin/sh
+# receipt-collect: coletor SOMENTE LEITURA instalado em cada VPS.
+#
+# Uso pretendido (forced command no authorized_keys da chave do Recibo):
+#   command="/usr/local/bin/receipt-collect",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding ssh-ed25519 AAAA...
+#
+# Emite uma linha por objeto, só com os campos necessários (sem Env, sem Mounts):
+#   C {"name":..,"service":..,"image_ref":..,"image_id":..}
+#   I {"id":..,"repo_digests":[..]}
+set -eu
+set -f  # sem expansão de glob na entrada remota
+
+# Com forced command, o comando pedido pelo cliente chega em SSH_ORIGINAL_COMMAND.
+# shellcheck disable=SC2086
+set -- ${SSH_ORIGINAL_COMMAND:-$*}
+[ "${1:-}" = "receipt-collect" ] && shift
+project="${1:-}"
+
+case "$project" in
+  ''|-*|*[!a-z0-9_-]*) echo "E projeto inválido" >&2; exit 64 ;;
+esac
+
+ids=$(docker ps -q --filter "label=com.docker.compose.project=$project")
+[ -z "$ids" ] && exit 0
+
+# shellcheck disable=SC2086
+docker inspect --format \
+  'C {"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"image_ref":{{json .Config.Image}},"image_id":{{json .Image}}}' \
+  $ids
+
+# Captura antes: a falha de uma substituição usada como argumento não aciona o set -e.
+# shellcheck disable=SC2086
+img_ids=$(docker inspect --format '{{.Image}}' $ids)
+img_ids=$(printf '%s\n' "$img_ids" | sort -u)
+
+# shellcheck disable=SC2086
+docker image inspect --format 'I {"id":{{json .Id}},"repo_digests":{{json .RepoDigests}}}' $img_ids

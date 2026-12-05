@@ -1,0 +1,43 @@
+# Laboratório do Recibo de Deploy: um registry, um "CI" e três "VPS".
+# Tudo local; as VPS só expõem SSH em 127.0.0.1.
+name: receipt-lab
+
+x-vps: &vps
+  build:
+    context: ..
+    dockerfile: demo/vps/Dockerfile
+  privileged: true # necessário para Docker-in-Docker (apenas no laboratório)
+  environment:
+    DOCKER_TLS_CERTDIR: ""
+  volumes:
+    - ./.state/receipt.pub:/run/receipt/receipt.pub:ro
+  depends_on: [registry]
+
+services:
+  registry:
+    image: registry:2
+
+  ci:
+    image: docker:27-dind
+    privileged: true
+    command: ["dockerd-entrypoint.sh", "dockerd", "--insecure-registry", "registry:5000"]
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    volumes:
+      - ./app:/src:ro
+    depends_on: [registry]
+
+  vps1:
+    <<: *vps
+    hostname: vps1
+    ports: ["127.0.0.1:2201:22"]
+
+  vps2:
+    <<: *vps
+    hostname: vps2
+    ports: ["127.0.0.1:2202:22"]
+
+  vps3:
+    <<: *vps
+    hostname: vps3
+    ports: ["127.0.0.1:2203:22"]

@@ -1,0 +1,10 @@
+Port 22
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowUsers receipt
+AllowTcpForwarding no
+X11Forwarding no
+PermitTTY no
+AuthorizedKeysFile .ssh/authorized_keys

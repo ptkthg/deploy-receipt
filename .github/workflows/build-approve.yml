@@ -1,0 +1,101 @@
+# Exemplo de pipeline que gera a APROVAÇÃO consumida pelo Recibo de Deploy.
+# Job 1 (escrita): build -> push (GHCR) -> atestado de procedência.
+# Job 2 (só leitura): scan do DIGEST (Trivy) -> reconfere atestado -> approval.json
+# Todas as actions fixadas por SHA: uma tag sequestrada não roda com permissão de escrita.
+name: build-approve
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["demo/app/**"]
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}/app
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # atestado (Sigstore)
+      attestations: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: demo/app
+          push: true
+          tags: ${{ env.IMAGE }}:1.0
+
+      - name: Atestado de procedência
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  scan-approve:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    env:
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Scan do digest (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ env.DIGEST }}
+          format: json
+          output: trivy.json
+          exit-code: "0" # quem decide é o approve, pela severidade
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+
+      - name: Gerar aprovação (identidade = digest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p approvals
+          deploy-receipt approve \
+            --service web \
+            --image "$IMAGE:1.0" \
+            --digest "$DIGEST" \
+            --scan-report trivy.json --fail-severity CRITICAL,HIGH \
+            --attestation-repo "$REPO" \
+            --signer-workflow "$REPO/.github/workflows/build-approve.yml" \
+            --source-ref refs/heads/main \
+            --out approvals/web.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: approvals
+          path: approvals/
+          retention-days: 90

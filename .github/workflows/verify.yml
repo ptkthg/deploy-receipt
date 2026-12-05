@@ -1,0 +1,90 @@
+# Verificação pós-deploy: compara o digest aprovado com o que roda nas VPS.
+# Somente leitura: a chave SSH só executa `receipt-collect` (forced command).
+# Não confia no approval.json: valida a origem do run e reconfere o atestado.
+name: verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ID do run do build-approve (main) que gerou a aprovação"
+        required: true
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+  attestations: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    if: vars.RECEIPT_ENABLED == 'true'
+    env:
+      RUN_ID: ${{ inputs.run_id || vars.RECEIPT_APPROVAL_RUN_ID }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: pip install ".[ai]"
+
+      - name: Validar a origem do run da aprovação
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id inválido: $RUN_ID"; exit 1; }
+          run=$(gh api "repos/$REPO/actions/runs/$RUN_ID")
+          check() { # campo, valor esperado
+            got=$(jq -r "$1" <<<"$run")
+            [ "$got" = "$2" ] || { echo "::error::run $RUN_ID: $1 = '$got' (esperado '$2')"; exit 1; }
+          }
+          check .path .github/workflows/build-approve.yml
+          check .head_branch main
+          check .conclusion success
+          check .head_repository.full_name "$REPO"
+          ev=$(jq -r .event <<<"$run")
+          [[ "$ev" == push || "$ev" == workflow_dispatch ]] || { echo "::error::evento $ev não permitido"; exit 1; }
+
+      - name: Baixar aprovação
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: approvals
+          path: approvals
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Credenciais somente leitura
+        env:
+          RECEIPT_SSH_KEY: ${{ secrets.RECEIPT_SSH_KEY }}
+          RECEIPT_KNOWN_HOSTS: ${{ secrets.RECEIPT_KNOWN_HOSTS }}
+          RECEIPT_HOSTS_YAML: ${{ vars.RECEIPT_HOSTS_YAML }}
+        run: |
+          umask 077
+          mkdir -p .receipt
+          printf '%s\n' "$RECEIPT_SSH_KEY" > .receipt/receipt
+          printf '%s\n' "$RECEIPT_KNOWN_HOSTS" > .receipt/known_hosts
+          printf '%s\n' "$RECEIPT_HOSTS_YAML" > .receipt/hosts.yaml
+
+      - name: Recibo de Deploy
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          explain=""
+          [ -n "$ANTHROPIC_API_KEY" ] && explain="--explain"
+          deploy-receipt verify --approvals approvals --hosts .receipt/hosts.yaml \
+            --require-attestation --attestation-repo "$REPO" \
+            --signer-workflow "$REPO/.github/workflows/build-approve.yml" \
+            --source-ref refs/heads/main \
+            --out out $explain
+
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deploy-receipt-report
+          path: out/

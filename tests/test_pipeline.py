@@ -55,6 +55,7 @@ def _trivy(tmp_path, sevs, digest=A):
     p.write_text(
         json.dumps(
             {
+                "SchemaVersion": 2,
                 "ArtifactName": "registry:5000/app:1.0",
                 "Metadata": {"RepoDigests": [f"registry:5000/app@{digest}"]},
                 "Results": [{"Target": "x", "Vulnerabilities": vulns}],
@@ -76,8 +77,21 @@ def test_trivy_fails_on_blocking_severity(tmp_path):
 def test_trivy_null_vulnerabilities_pass(tmp_path):
     p = tmp_path / "t.json"
     p.write_text(
-        json.dumps({"ArtifactName": f"app@{A}", "Results": [{"Target": "x", "Vulnerabilities": None}]})
+        json.dumps(
+            {
+                "SchemaVersion": 2,
+                "ArtifactName": f"app@{A}",
+                "Results": [{"Target": "x", "Vulnerabilities": None}],
+            }
+        )
     )
+    assert scan_from_trivy(p, {"CRITICAL"}, A).passed
+
+
+def test_trivy_without_results_is_clean_scan(tmp_path):
+    # O Trivy omite "Results" quando não há nada analisável na imagem.
+    p = tmp_path / "t.json"
+    p.write_text(json.dumps({"SchemaVersion": 2, "ArtifactName": f"app@{A}"}))
     assert scan_from_trivy(p, {"CRITICAL"}, A).passed
 
 
@@ -88,14 +102,18 @@ def test_trivy_of_another_digest_is_rejected(tmp_path):
 
 def test_trivy_of_tag_only_is_rejected(tmp_path):
     p = tmp_path / "t.json"
-    p.write_text(json.dumps({"ArtifactName": "registry:5000/app:1.0", "Results": []}))
+    p.write_text(json.dumps({"SchemaVersion": 2, "ArtifactName": "registry:5000/app:1.0", "Results": []}))
     with pytest.raises(ApprovalError):
         scan_from_trivy(p, {"CRITICAL"}, A)
 
 
 def test_trivy_garbage_is_an_error(tmp_path):
     p = tmp_path / "t.json"
-    for content in ("{not json", "{}", json.dumps({"ArtifactName": f"a@{A}", "Results": ["x"]})):
+    for content in (
+        "{not json",
+        "{}",
+        json.dumps({"SchemaVersion": 2, "ArtifactName": f"a@{A}", "Results": ["x"]}),
+    ):
         p.write_text(content)
         with pytest.raises(ApprovalError):
             scan_from_trivy(p, {"CRITICAL"}, A)

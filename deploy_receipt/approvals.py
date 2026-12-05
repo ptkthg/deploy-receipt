@@ -43,8 +43,12 @@ def scan_from_trivy(report_path: Path, fail_severities: set[str], digest: str) -
         raise ApprovalError(f"não foi possível ler o relatório de scan: {e}") from e
     except json.JSONDecodeError as e:
         raise ApprovalError(f"relatório de scan não é JSON válido: {report_path}: {e}") from e
-    if not isinstance(data, dict) or not isinstance(data.get("Results"), list):
-        raise ApprovalError(f"relatório não parece ser do Trivy (sem 'Results'): {report_path}")
+    if not isinstance(data, dict) or not isinstance(data.get("SchemaVersion"), int):
+        raise ApprovalError(f"relatório não parece ser do Trivy (sem 'SchemaVersion'): {report_path}")
+    # O Trivy omite 'Results' quando não encontra nada analisável (ex.: busybox).
+    results = data.get("Results", [])
+    if not isinstance(results, list):
+        raise ApprovalError(f"relatório do Trivy com 'Results' inválido: {report_path}")
 
     # O scan precisa ser do digest aprovado, não da tag (que é mutável).
     repo_digests = (data.get("Metadata") or {}).get("RepoDigests") or []
@@ -53,7 +57,7 @@ def scan_from_trivy(report_path: Path, fail_severities: set[str], digest: str) -
         raise ApprovalError(f"o relatório de scan não corresponde ao digest {digest} ({artifact!r})")
 
     blocking = 0
-    for result in data["Results"]:
+    for result in results:
         if not isinstance(result, dict):
             raise ApprovalError("relatório do Trivy com item de 'Results' inválido")
         for vuln in result.get("Vulnerabilities") or []:

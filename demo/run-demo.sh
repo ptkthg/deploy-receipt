@@ -91,7 +91,7 @@ EOF
 
 step "Recibo de Deploy (somente leitura via SSH)"
 set +e
-deploy-receipt verify --approvals "$STATE/approvals" --hosts "$STATE/hosts.yaml" --out "$STATE/out" $EXPLAIN
+deploy-receipt verify --approvals "$STATE/approvals" --hosts "$STATE/hosts.yaml" --out "$STATE/out" ${EXPLAIN:+"$EXPLAIN"}
 rc=$?
 set -e
 echo "exit code: $rc  (0 = tudo verificado, 10 = divergente, 11 = sem evidência, 3 = erro)"

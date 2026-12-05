@@ -38,6 +38,22 @@ Exemplo real da demonstração:
 2. **Só leitura.** A chave de acesso do agente só consegue rodar um comando de consulta. Tentativas de abrir um terminal, rodar outro comando ou criar túnel são bloqueadas (isso foi testado).
 3. **Na dúvida, nunca "verificado".** Qualquer erro, falta de dado ou resposta estranha vira "sem evidência", nunca "verificado".
 
+## Instalar como agente
+
+**Claude Code:**
+
+```
+/plugin install deploy-receipt --marketplace ptkthg/agentes
+```
+
+(Em versões mais antigas: `/plugin marketplace add ptkthg/agentes` e depois `/plugin install deploy-receipt@agentes`.)
+
+Depois, peça em linguagem natural ("confere se o que roda nas VPS é o que o CI aprovou") ou use `/deploy-receipt:recibo-deploy`. Dentro do Claude Code, quem explica o relatório é o próprio Claude, então não precisa de chave de API.
+
+**Codex:** abra o Codex na pasta deste repositório. A skill em `.agents/skills/recibo-deploy` é carregada automaticamente.
+
+**Só o programa:** `pip install "git+https://github.com/ptkthg/deploy-receipt"`
+
 ## Testar em 2 minutos
 
 Você precisa de Docker com Compose. Tudo roda no seu computador: um registro de imagens, um "GitHub Actions" de mentira e três "servidores".
